@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>彩色方块跳跃</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Arial Rounded MT Bold', 'Arial', sans-serif;
+            background: linear-gradient(135deg, #6e8efb, #a777e3);
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        #game-container {
+            width: 90%;
+            max-width: 400px;
+            height: 70vh;
+            background-color: rgba(255, 255, 255, 0.2);
+            border-radius: 20px;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+            overflow: hidden;
+            position: relative;
+        }
+        
+        #game-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        
+        #score-display {
+            position: absolute;
+            top: 20px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            font-size: 24px;
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+            z-index: 10;
+        }
+        
+        #start-screen, #game-over {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background-color: rgba(0, 0, 0, 0.7);
+            z-index: 20;
+            color: white;
+            text-align: center;
+        }
+        
+        #返回； {
+            display: none;
+        }
+        
+        如果 {
+            font-size: 28px;
+            margin-bottom: 20px;
+            color: #ffcc00;
+        }
+        
+        button {
+            background: linear-gradient(to right, #ff9966, #ff5e62);
+            border: none;
+            border-radius: 50px;
+            padding: 15px 30px;
+            color: white;
+            font-size: 18px;
+            font-weight: bold;
+            margin-top: 20px;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+            transition: transform 0.1s;
+        }
+        
+        button:active {
+            transform: scale(0.95);
+        }
+        
+        p {
+            font-size: 18px;
+            margin: 10px 20px;
+            line-height: 1.5;
+        }
+        
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="score-display">分数: 0</div>
+        <canvas id="game-canvas"></canvas>
+        
+        <div id="start-screen">
+            <h1>彩色方块跳跃</h1>
+            <p>点击屏幕让方块跳跃，避开障碍物！</p>
+            <button id="start-button">开始游戏</button>
+        </div>
+        
+        <div id="game-over">
+            <h1>游戏结束</h1>
+            <p>最终分数: <span id="final-score">0</span></p>
+            <button id="restart-button">再玩一次</button>
+        </div>
+    </div>
+
+    <script>
+        // 游戏变量
+        let canvas, ctx;
+        let player;
+        let obstacles = [];
+        let score = 0;
+        let gameSpeed = 2;
+        let gameRunning = false;
+        let animationId;
+        
+        // 玩家类
+        class Player {
+            constructor() {
+                this.width = 40;
+                this.height = 40;
+                this.x = 50;
+                this.y = canvas.height - this.height - 20;
+                this.jumpHeight = 100;
+                this.jumping = false;
+                this.jumpSpeed = 0;
+                this.gravity = 0.5;
+                this.color = '#FF6B6B';
+            }
+            
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                
+                // 添加一些细节
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                ctx.fillRect(this.x + 5, this.y + 5, 15, 15);
+            }
+            
+            jump() {
+                if (!this.jumping) {
+                    this.jumping = true;
+                    this.jumpSpeed = -12;
+                }
+            }
+            
+            update() {
+                if (this.jumping) {
+                    this.y += this.jumpSpeed;
+                    this.jumpSpeed += this.gravity;
+                    
+                    if (this.y >= canvas.height - this.height - 20) {
+                        this.y = canvas.height - this.height - 20;
+                        this.jumping = false;
+                    }
+                }
+            }
+        }
+        
+        // 障碍物类
+        class Obstacle {
+            constructor() {
+                this.width = 20 + Math.random() * 30;
+                this.height = 30 + Math.random() * 50;
+                this.x = canvas.width;
+                this.y = canvas.height - this.height - 20;
+                this.speed = gameSpeed;
+                this.color = `hsl(${Math.random() * 360}, 70%, 60%)`;
+            }
+            
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+            }
+            
+            update() {
+                this.x -= this.speed;
+            }
+        }
+        
+        // 初始化游戏
+        function init() {
+            canvas = document.getElementById('game-canvas');
+            ctx = canvas.getContext('2d');
+            
+            // 设置画布尺寸
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+            
+            // 初始化玩家
+            player = new Player();
+            
+            // 事件监听器
+            document.getElementById('start-button').addEventListener('click', startGame);
+            document.getElementById('restart-button').addEventListener('click', restartGame);
+            canvas.addEventListener('click', () => {
+                if (gameRunning) player.jump();
+            });
+            
+            // 触摸事件支持
+            canvas.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                if (gameRunning) player.jump();
+            });
+        }
+        
+        // 开始游戏
+        function startGame() {
+            document.getElementById('start-screen').classList.add('hidden');
+            gameRunning = true;
+            score = 0;
+            obstacles = [];
+            gameSpeed = 2;
+            updateScore();
+            gameLoop();
+        }
+        
+        // 游戏循环
+        function gameLoop() {
+            // 清除画布
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // 绘制背景
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // 绘制地面
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+            ctx.fillRect(0, canvas.height - 20, canvas.width, 20);
+            
+            // 更新和绘制玩家
+            player.update();
+            player.draw();
+            
+            // 生成障碍物
+            if (obstacles.length === 0 || obstacles[obstacles.length - 1].x < canvas.width - 200) {
+                obstacles.push(new Obstacle());
+            }
+            
+            // 更新和绘制障碍物
+            for (let i = 0; i < obstacles.length; i++) {
+                obstacles[i].update();
+                obstacles[i].draw();
+                
+                // 碰撞检测
+                if (
+                    player.x < obstacles[i].x + obstacles[i].width &&
+                    player.x + player.width > obstacles[i].x &&
+                    player.y < obstacles[i].y + obstacles[i].height &&
+                    player.y + player.height > obstacles[i].y
+) {
+GameOver()；
+返回；
+}
+                
+// 移除屏幕外的障碍物并增加分数
+如果(障碍[我].X+障碍[我].宽度<0){
+障碍物.拼接(I，1)；
+分数++；
+updateScore()；
+                    
+// 每10分增加游戏速度
+如果(分数如果(分数如果(分数如果(分数%10===0){10===0){10===0){10===0){
+GameSpeedGameSpeedGameSpeedGameSpeed+=0.5；0.5；0.5；
+}}
+}}
+}}
+            
+// 请求下一帧
+animationIdanimationIdanimationIdanimationId=requestAnimationFrame(gameloop)；requestAnimationFrame(gameloop)；requestAnimationFrame(gameloop)；requestAnimationFrame(游戏循环)；
+}}
+        
+// 更新分数显示
+函数updateScore(){
+文件。getElementById('分数显示')文件。getElementById('分数显示')文件。getElementById('分数显示')文件。getElementById('分数显示').textContent=‘分数：${分数}'；textContent=‘分数：${分数}'；textContent=‘分数：${分数}'；textContent=‘分数：${分数}'；
+}}
+        
+// 游戏结束
+函数GameOver(){
+游戏运行游戏运行游戏运行游戏运行游戏运行=假的；假的；假的；假的；
+cancelAnimationFrame(animationId)；
+文件。getElementById('最终得分')文件。getElementById('最终得分')文件。getElementById('最终得分')文件。getElementById('最终得分').textContent=分数；textContent=分数；textContent=分数；textContent=分数；
+文件。getElementById(“游戏结束”)文件。getElementById(“游戏结束”)文件。getElementById(“游戏结束”)文件。getElementById(“游戏结束”).classList。移除("隐藏")；classList。移除("隐藏")；classList。移除("隐藏")；classList。移除("隐藏")；
+}}
+        
+// 重新开始游戏
+函数restartGame(){
+文件。getElementById('游戏结束')文件。getElementById('游戏结束')文件。getElementById('游戏结束')文件。getElementById('游戏结束').classList。添加('隐藏')；classList。添加('隐藏')；classList。添加('隐藏')；classList。添加('隐藏')；
+StartGame()；
+}}
+        
+// 窗口加载时初始化游戏
+窗户窗户窗户窗户.onload=init；onload=init；onload=init；onload=init；
+        
+// 窗口大小改变时调整画布
+窗户窗户窗户窗户.addEventListener('调整大小'，()=>{addEventListener('调整大小'，()=>{addEventListener('调整大小'，()=>{addEventListener('调整大小'，()=>{
+如果(画布){
+帆布帆布帆布帆布.宽度=帆布.offsetWidth；宽度=帆布.offsetWidth；宽度=帆布.offsetWidth；宽度=帆布.offsetWidth；
+帆布帆布帆布帆布.高度=帆布.offsetHeight；高度=帆布.offsetHeight；高度=帆布.offsetHeight；高度=帆布.offsetHeight；
+}}
+})});});});
+<
+<
+<
